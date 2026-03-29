@@ -1,0 +1,1339 @@
+<!DOCTYPE html>
+<html lang="de" data-theme="light">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Halbmarathon-Vorbereitung — Dynamischer Trainingsplan-Generator</title>
+    <link href="https://cdn.jsdelivr.net/npm/daisyui@latest/dist/full.min.css" rel="stylesheet" type="text/css" />
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@latest"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&display=swap');
+        body { font-family: 'Inter', sans-serif; scroll-behavior: smooth; }
+        .hero-gradient { background: linear-gradient(135deg, #1e3a5f 0%, #2d6a4f 50%, #40916c 100%); }
+        .card-hover:hover { transform: translateY(-4px); box-shadow: 0 12px 40px rgba(0,0,0,0.12); }
+        .card-hover { transition: all 0.3s ease; }
+        .phase-base { border-left: 4px solid #3b82f6; background: linear-gradient(90deg, #eff6ff, white); }
+        .phase-build { border-left: 4px solid #f59e0b; background: linear-gradient(90deg, #fffbeb, white); }
+        .phase-peak { border-left: 4px solid #ef4444; background: linear-gradient(90deg, #fef2f2, white); }
+        .phase-taper { border-left: 4px solid #10b981; background: linear-gradient(90deg, #ecfdf5, white); }
+        .phase-race { border-left: 4px solid #8b5cf6; background: linear-gradient(90deg, #f5f3ff, white); }
+        .sticky-nav { backdrop-filter: blur(12px); background: rgba(255,255,255,0.85); }
+        table { font-size: 0.85rem; }
+        .zone-1 { background-color: #dbeafe; }
+        .zone-2 { background-color: #bbf7d0; }
+        .zone-3 { background-color: #fef08a; }
+        .zone-4 { background-color: #fed7aa; }
+        .zone-5 { background-color: #fecaca; }
+        .week-row:hover { background-color: #f0f9ff !important; }
+        .scenario-best { border-color: #10b981; }
+        .scenario-good { border-color: #3b82f6; }
+        .scenario-safe { border-color: #f59e0b; }
+        @media print { .no-print { display: none; } }
+
+        .scenario-tab { transition: all 0.3s ease; }
+        .scenario-tab.active-tab { transform: scale(1.05); box-shadow: 0 4px 12px rgba(0,0,0,0.15); }
+        .scenario-tab:not(.active-tab) { opacity: 0.7; }
+
+        .dur-badge { display: block; font-size: 0.6rem; color: #6b7280; margin-top: 2px; font-style: italic; }
+        .week-total { font-weight: 700; font-size: 0.85rem; color: #1e40af; background: #e0f2fe; }
+
+        #scenarioInfo { transition: background-color 0.3s ease; }
+
+
+        .config-panel { 
+            background: linear-gradient(135deg, #1e293b, #334155); 
+            color: white; 
+            border-radius: 1rem; 
+            padding: 1.5rem;
+        }
+        .config-panel input[type=number] { 
+            width: 80px; 
+            text-align: center; 
+            border-radius: 0.5rem; 
+            border: 2px solid rgba(255,255,255,0.2);
+            background: rgba(255,255,255,0.1);
+            color: white;
+            font-weight: 700;
+            font-size: 1.1rem;
+            padding: 0.4rem;
+        }
+        .config-panel input[type=number]:focus {
+            border-color: #60a5fa;
+            outline: none;
+            background: rgba(255,255,255,0.15);
+        }
+        .config-panel label { font-size: 0.8rem; opacity: 0.85; }
+        .zone-input { width: 60px !important; font-size: 0.95rem !important; }
+        .dynamic-value { transition: color 0.3s ease; }
+        .flash { animation: flashHighlight 0.8s ease; }
+        @keyframes flashHighlight {
+            0% { background-color: rgba(96,165,250,0.4); }
+            100% { background-color: transparent; }
+        }
+        .config-toggle { cursor: pointer; user-select: none; }
+
+        .progress-ring { transform: rotate(-90deg); }
+    
+    /* --- Replanning Styles --- */
+    .week-missed { opacity: 0.45; background: repeating-linear-gradient(45deg, transparent, transparent 10px, rgba(255,0,0,0.04) 10px, rgba(255,0,0,0.04) 20px) !important; }
+    .week-missed td { text-decoration: line-through; }
+    .week-missed td:first-child, .week-missed td:nth-child(2), .week-missed td:nth-child(3) { text-decoration: none; }
+    .week-catchup { background: rgba(255,193,7,0.08) !important; }
+    .replan-toggle { cursor: pointer; font-size: 0.75rem; padding: 2px 6px; border-radius: 6px; border: 1px solid transparent; transition: all 0.2s; user-select: none; }
+    .replan-toggle:hover { border-color: #94a3b8; background: rgba(148,163,184,0.15); transform: scale(1.15); }
+    .replan-toggle.active { border-color: rgba(0,0,0,0.15); font-size: 0.8rem; }
+    .replan-badge { display: inline-block; font-size: 0.6rem; padding: 1px 5px; border-radius: 4px; margin-left: 4px; }
+    .replan-panel { transition: all 0.3s ease; }
+    @keyframes replanFlash { 0%{box-shadow:0 0 0 0 rgba(251,191,36,0.5)} 70%{box-shadow:0 0 0 8px rgba(251,191,36,0)} 100%{box-shadow:0 0 0 0 rgba(251,191,36,0)} }
+    .replan-flash { animation: replanFlash 0.6s ease-out; }
+
+</style>
+</head>
+<body class="bg-base-100">
+
+<!-- Navigation -->
+<nav class="sticky top-0 z-50 sticky-nav border-b no-print">
+    <div class="max-w-7xl mx-auto px-4 py-3 flex items-center justify-between">
+        <span class="font-bold text-lg">🏃 HM 2026</span>
+        <div class="flex gap-1 flex-wrap">
+            <a href="#config" class="btn btn-ghost btn-xs">⚙️</a>
+            <a href="#overview" class="btn btn-ghost btn-xs">Übersicht</a>
+            <a href="#concepts" class="btn btn-ghost btn-xs">Konzepte</a>
+            <a href="#scenarios" class="btn btn-ghost btn-xs">Szenarien</a>
+            <a href="#zones" class="btn btn-ghost btn-xs">Zonen</a>
+            <a href="#plan" class="btn btn-ghost btn-xs">Trainingsplan</a>
+            <a href="#strength" class="btn btn-ghost btn-xs">Kraft</a>
+            <a href="#nutrition" class="btn btn-ghost btn-xs">Ernährung</a>
+            <a href="#shoes" class="btn btn-ghost btn-xs">Schuhe</a>
+            <a href="#raceday" class="btn btn-ghost btn-xs">Race Day</a>
+        </div>
+    </div>
+</nav>
+
+<!-- Hero -->
+<header class="hero-gradient text-white py-16">
+    <div class="max-w-5xl mx-auto px-6 text-center">
+        <div class="text-6xl mb-4">🏅</div>
+        <h1 class="text-4xl md:text-5xl font-extrabold mb-3">Halbmarathon-Vorbereitung</h1>
+        <p class="text-xl opacity-90 mb-2">Dynamischer Halbmarathon-Trainingsplan-Generator</p>
+        <div id="heroCards" class="flex justify-center gap-6 mt-6 flex-wrap">
+            <!-- Dynamically populated by JS -->
+        </div>
+        <div id="heroBadges" class="mt-6 flex justify-center gap-3 flex-wrap">
+            <!-- Dynamically populated by JS -->
+        </div>
+    </div>
+</header>
+
+
+<!-- ===================== SECTION: INTERACTIVE CONFIG ===================== -->
+<section id="config" class="max-w-6xl mx-auto px-6 py-8 no-print">
+    <div class="config-panel">
+        <div class="flex items-center justify-between mb-4 cursor-pointer" onclick="toggleConfig()">
+            <h2 class="text-2xl font-bold flex items-center gap-3">⚙️ Personalisierung — Deine Werte eingeben</h2>
+            <button class="btn btn-ghost btn-sm text-white" id="configToggleBtn">▼</button>
+        </div>
+        <p class="text-sm opacity-70 mb-6">Ändere deine Werte und der gesamte Plan passt sich <strong>sofort dynamisch</strong> an.</p>
+        
+        <div id="configContent">
+            <!-- ROW 0: Race Date + Current Fitness -->
+            <div class="bg-white/10 rounded-lg p-4 mb-6">
+                <h3 class="font-bold text-lg mb-3">📅 Renndaten & Aktuelle Fitness</h3>
+                <div class="grid md:grid-cols-5 gap-4">
+                    <div>
+                        <label class="block mb-1">🏁 Renndatum</label>
+                        <input type="date" id="inputRaceDate" value="2026-09-19"
+                               class="w-full text-center rounded-lg border-2 border-white/20 bg-white/10 text-white font-bold p-2"
+                               style="color-scheme: dark;" onchange="recalcAll()">
+                    </div>
+                    <div>
+                        <label class="block mb-1">⏱️ Akt. Pace (min:sec/km)</label>
+                        <input type="text" id="inputCurrentPace" value="6:48" placeholder="6:48"
+                               class="w-full text-center rounded-lg border-2 border-white/20 bg-white/10 text-white font-bold p-2"
+                               onchange="recalcAll()" oninput="recalcAll()">
+                    </div>
+                    <div>
+                        <label class="block mb-1">📏 Akt. Distanz (km)</label>
+                        <input type="number" id="inputCurrentDist" value="12" min="3" max="42" step="0.5"
+                               onchange="recalcAll()" oninput="recalcAll()">
+                    </div>
+                    <div>
+                        <label class="block mb-1">📐 Wochen-km</label>
+                        <input type="number" id="inputWeeklyKm" value="30" min="5" max="100" step="1"
+                               onchange="recalcAll()" oninput="recalcAll()">
+                    </div>
+                    <div>
+                        <label class="block mb-1">🔢 Läufe/Woche</label>
+                        <input type="number" id="inputRunsPerWeek" value="3" min="1" max="7" step="1"
+                               onchange="recalcAll()" oninput="recalcAll()">
+                    </div>
+                </div>
+                <div class="mt-3 flex items-center gap-4 text-sm">
+                    <div class="bg-white/5 rounded px-3 py-1">📅 Wochen bis Rennen: <strong id="weeksDisplay" class="text-lg">25</strong></div>
+                    <div class="bg-white/5 rounded px-3 py-1">🏃 Geschätzte aktuelle HM-Zeit: <strong id="currentHMDisplay" class="text-lg">~2:30</strong></div>
+                </div>
+            </div>
+
+            <!-- ROW 1: HF Max + Auto Zones -->
+            <div class="grid md:grid-cols-2 gap-6 mb-6">
+                <div class="bg-white/10 rounded-lg p-4">
+                    <h3 class="font-bold text-lg mb-3">❤️ Herzfrequenz</h3>
+                    <div class="flex items-center gap-4 mb-4">
+                        <div>
+                            <label class="block mb-1">HFmax (bpm)</label>
+                            <input type="number" id="inputHFmax" value="176" min="140" max="220" onchange="recalcAll()" oninput="recalcAll()">
+                        </div>
+                        <div class="flex items-center gap-2 mt-4">
+                            <input type="checkbox" id="autoZones" class="checkbox checkbox-sm checkbox-info" checked onchange="toggleManualZones()">
+                            <label for="autoZones" class="text-sm">Zonen automatisch berechnen</label>
+                        </div>
+                    </div>
+                    
+                    <!-- Manual Zone Inputs (hidden by default) -->
+                    <div id="manualZoneInputs" class="hidden">
+                        <p class="text-xs opacity-60 mb-2">Manuelle Zonengrenzen (oberer Wert jeder Zone):</p>
+                        <div class="grid grid-cols-5 gap-2">
+                            <div class="text-center">
+                                <label class="block text-xs mb-1 text-blue-300">Z1 max</label>
+                                <input type="number" id="manualZ1max" class="zone-input" value="123" min="80" max="220" onchange="recalcAll()" oninput="recalcAll()">
+                            </div>
+                            <div class="text-center">
+                                <label class="block text-xs mb-1 text-green-300">Z2 max</label>
+                                <input type="number" id="manualZ2max" class="zone-input" value="141" min="80" max="220" onchange="recalcAll()" oninput="recalcAll()">
+                            </div>
+                            <div class="text-center">
+                                <label class="block text-xs mb-1 text-yellow-300">Z3 max</label>
+                                <input type="number" id="manualZ3max" class="zone-input" value="155" min="80" max="220" onchange="recalcAll()" oninput="recalcAll()">
+                            </div>
+                            <div class="text-center">
+                                <label class="block text-xs mb-1 text-orange-300">Z4 max</label>
+                                <input type="number" id="manualZ4max" class="zone-input" value="167" min="80" max="220" onchange="recalcAll()" oninput="recalcAll()">
+                            </div>
+                            <div class="text-center">
+                                <label class="block text-xs mb-1 text-red-300">Z5 max</label>
+                                <input type="number" id="manualZ5max" class="zone-input" value="176" min="80" max="220" onchange="recalcAll()" oninput="recalcAll()">
+                            </div>
+                        </div>
+                    </div>
+                    
+                    <!-- Live Zone Preview -->
+                    <div class="mt-4 grid grid-cols-5 gap-1 text-center text-xs">
+                        <div class="bg-blue-500/30 rounded p-2">
+                            <div class="font-bold" id="previewZ1">106–123</div>
+                            <div class="opacity-60">Zone 1</div>
+                        </div>
+                        <div class="bg-green-500/30 rounded p-2">
+                            <div class="font-bold" id="previewZ2">123–141</div>
+                            <div class="opacity-60">Zone 2</div>
+                        </div>
+                        <div class="bg-yellow-500/30 rounded p-2">
+                            <div class="font-bold" id="previewZ3">141–155</div>
+                            <div class="opacity-60">Zone 3</div>
+                        </div>
+                        <div class="bg-orange-500/30 rounded p-2">
+                            <div class="font-bold" id="previewZ4">155–167</div>
+                            <div class="opacity-60">Zone 4</div>
+                        </div>
+                        <div class="bg-red-500/30 rounded p-2">
+                            <div class="font-bold" id="previewZ5">167–176</div>
+                            <div class="opacity-60">Zone 5</div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Nutrition inputs -->
+                <div class="bg-white/10 rounded-lg p-4">
+                    <h3 class="font-bold text-lg mb-3">🍽️ Körper & Ernährung</h3>
+                    <div class="grid grid-cols-2 gap-4">
+                        <div>
+                            <label class="block mb-1">Gewicht (kg)</label>
+                            <input type="number" id="inputWeight" value="80" min="40" max="200" step="0.5" onchange="recalcAll()" oninput="recalcAll()">
+                        </div>
+                        <div>
+                            <label class="block mb-1">Grundumsatz (kcal)</label>
+                            <input type="number" id="inputBMR" value="2500" min="1000" max="5000" step="50" onchange="recalcAll()" oninput="recalcAll()">
+                        </div>
+                    </div>
+                    
+                    <!-- Live Nutrition Preview -->
+                    <div class="mt-4 bg-white/5 rounded-lg p-3">
+                        <p class="text-xs opacity-60 mb-2">Berechnete Werte (Trainingstag):</p>
+                        <div class="grid grid-cols-2 gap-2 text-sm">
+                            <div>🔥 Trainingstag-kcal: <strong id="previewTrainKcal">~3000</strong></div>
+                            <div>🍞 KH: <strong id="previewCarbs">~410–450g</strong></div>
+                            <div>🥩 Protein: <strong id="previewProtein">~110–150g</strong></div>
+                            <div>🥑 Fett: <strong id="previewFat">~65–85g</strong></div>
+                        </div>
+                        <div class="mt-2 grid grid-cols-2 gap-2 text-sm">
+                            <div>🍝 Carbo-Load: <strong id="previewCarboLoad">560–800g KH/Tag</strong></div>
+                            <div>🌅 Rennmorgen: <strong id="previewRaceMorning">80–160g KH</strong></div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="text-center">
+                <button class="btn btn-info btn-sm gap-2" onclick="recalcAll()">🔄 Alle Werte aktualisieren</button>
+                <button class="btn btn-ghost btn-sm text-white gap-2 ml-2" onclick="resetDefaults()">↩️ Zurücksetzen</button>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: OVERVIEW ===================== -->
+<section id="overview" class="max-w-6xl mx-auto px-6 py-12">
+    <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">📊 Ist-Analyse & Ausgangslage</h2>
+    
+    <div class="grid md:grid-cols-3 gap-6 mb-8">
+        <div class="card bg-base-200 card-hover">
+            <div class="card-body">
+                <h3 class="card-title text-lg">🏃 Aktuelle Fitness</h3>
+                <ul class="space-y-2 text-sm">
+                    <li>📏 <strong>Längste Distanz:</strong> 12 km</li>
+                    <li>⏱️ <strong>Aktuelles Tempo:</strong> 6:48 min/km</li>
+                    <li>📅 <strong>Training/Woche:</strong> 2–3 Einheiten</li>
+                    <li>📐 <strong>Wochenumfang:</strong> ~30 km</li>
+                    <li>🔥 <strong>Ruhe-Kalorienverbrauch:</strong> <span class="dynamic-value" id="overviewBMR">2'500</span> kcal/Tag</li>
+                </ul>
+            </div>
+        </div>
+        <div class="card bg-base-200 card-hover">
+            <div class="card-body">
+                <h3 class="card-title text-lg">👟 Ausrüstung</h3>
+                <ul class="space-y-2 text-sm">
+                    <li>👟 <strong>Brooks Adrenaline 25</strong> — Stabilitätsschuh (30 km)</li>
+                    <li>👟 <strong>Saucony Azura</strong> — Neutralschuh (30 km)</li>
+                    <li>✅ Beide Schuhe praktisch neu</li>
+                    <li>⚠️ Ersatz bei ~500–800 km nötig</li>
+                    <li>💡 Rotation = 39% weniger Verletzungsrisiko</li>
+                </ul>
+            </div>
+        </div>
+        <div class="card bg-base-200 card-hover">
+            <div class="card-body">
+                <h3 class="card-title text-lg">🎯 Ziel-Gap Analyse</h3>
+                <ul class="space-y-2 text-sm">
+                    <li>📉 <strong>Pace-Gap (Best):</strong> 6:48 → 5:27 = <span class="text-error font-bold">−1:21/km</span></li>
+                    <li>📉 <strong>Pace-Gap (Worst):</strong> 6:48 → 6:23 = <span class="text-warning font-bold">−0:25/km</span></li>
+                    <li>📏 <strong>Distanz-Gap:</strong> 12 km → 21.1 km = <span class="text-info font-bold">+76%</span></li>
+                    <li>📅 <strong>Volumen-Gap:</strong> 30 → 40–50 km/Woche</li>
+                    <li>🔢 <strong>Frequenz:</strong> 2–3 → 4 Einheiten/Woche</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-info">
+        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" class="stroke-current shrink-0 w-6 h-6"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        <div>
+            <strong>Einschätzung:</strong> Mit 25 Wochen und deiner Basis (30 km/Woche, 12 km am Stück) ist das <strong>2:05–2:15 Szenario sehr realistisch</strong>. Für sub-1:55 brauchst du optimale Bedingungen und konsequentes Training. Der Schlüssel: Erst Umfang, dann Frequenz, zuletzt Intensität steigern.
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: CONCEPTS ===================== -->
+<section id="concepts" class="bg-base-200 py-12">
+    <div class="max-w-6xl mx-auto px-6">
+        <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">🧠 Schlüsselkonzepte der Halbmarathon-Vorbereitung</h2>
+        
+        <div class="grid md:grid-cols-2 gap-6">
+            <!-- Concept 1 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">🏗️ 1. Periodisierung — Das Haus-Modell</h3>
+                    <p class="text-sm mb-3">Training wird in Phasen aufgebaut wie ein Haus. Jede Phase baut auf der vorherigen auf.</p>
+                    <div class="bg-base-200 rounded-lg p-4 text-sm space-y-2">
+                        <div class="flex items-center gap-2"><span class="badge badge-sm bg-purple-200">🏆 Dach</span> Tapering & Wettkampf-Psychologie</div>
+                        <div class="flex items-center gap-2"><span class="badge badge-sm bg-red-200">🔺 OG</span> Intensität, Tempo & Intervalle</div>
+                        <div class="flex items-center gap-2"><span class="badge badge-sm bg-yellow-200">🟡 EG</span> Grundlagenausdauer & Fettverbrennung</div>
+                        <div class="flex items-center gap-2"><span class="badge badge-sm bg-blue-200">🔵 Fundament</span> Gesundheit, Kraft & Beweglichkeit</div>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2">Quelle: Steffny, Medical Running, Laufen leicht gemacht</p>
+                </div>
+            </div>
+
+            <!-- Concept 2 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">📈 2. Superkompensation & 10%-Regel</h3>
+                    <p class="text-sm mb-3">Leistungssteigerung geschieht <strong>während der Erholung</strong>, nicht beim Laufen.</p>
+                    <ul class="text-sm space-y-1">
+                        <li>⚡ <strong>Belastung</strong> → Ermüdung → <strong>Erholung</strong> → Neues, höheres Niveau</li>
+                        <li>📏 <strong>10%-Regel:</strong> Wochenkilometer nie mehr als 10% steigern</li>
+                        <li>🔄 <strong>3:1-Zyklus:</strong> 3 Wochen aufbauen, 1 Woche reduzieren (−30%)</li>
+                        <li>❤️ <strong>Ruhepuls-Check:</strong> Anstieg >5 bpm am Morgen = unvollständige Erholung (bei HFmax 176: achte auf Morgen-Ruhepuls!)</li>
+                    </ul>
+                    <p class="text-xs text-gray-500 mt-2">Quelle: Medical Running, Steffny</p>
+                </div>
+            </div>
+
+            <!-- Concept 3 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">⏱️ 3. Anpassungszeiten der Gewebe</h3>
+                    <p class="text-sm mb-3">Verschiedene Körpergewebe brauchen unterschiedlich lange zur Anpassung — die langsamsten bestimmen das Tempo!</p>
+                    <div class="overflow-x-auto">
+                        <table class="table table-sm">
+                            <thead><tr><th>Gewebe</th><th>Anpassungszeit</th><th>Bedeutung</th></tr></thead>
+                            <tbody>
+                                <tr><td>❤️ Herz-Kreislauf</td><td class="text-success font-bold">Wochen</td><td>Schnellste Anpassung</td></tr>
+                                <tr><td>💪 Muskulatur</td><td class="text-warning font-bold">2–3 Monate</td><td>Kraftaufbau</td></tr>
+                                <tr><td>🦴 Sehnen & Bänder</td><td class="text-error font-bold">4–6 Monate</td><td>Verletzungsrisiko!</td></tr>
+                                <tr><td>🦴 Knochen & Knorpel</td><td class="text-error font-bold">>6 Monate</td><td>Langzeitbelastung</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="text-xs text-gray-500 mt-2">Quelle: Dr. Larsen, Medical Running</p>
+                </div>
+            </div>
+
+            <!-- Concept 4 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">🔥 4. Energiesysteme & Crossover-Point</h3>
+                    <p class="text-sm mb-3">Der Halbmarathon liegt an der Schnittstelle von Fett- und Kohlenhydrat-Verbrennung.</p>
+                    <ul class="text-sm space-y-1">
+                        <li>🟢 <strong>Fett-Oxidation:</strong> Nahezu unbegrenzt, aber langsam. Braucht mehr Sauerstoff.</li>
+                        <li>🟡 <strong>Glykogen (Kohlenhydrate):</strong> Begrenzt auf ~90 Min. intensive Belastung.</li>
+                        <li>🔴 <strong>Crossover-Point:</strong> Die Intensität, ab der Kohlenhydrate die Hauptquelle werden.</li>
+                        <li>🎯 <strong>Ziel des Trainings:</strong> Den Crossover-Point nach oben verschieben → schneller laufen bei gleicher Fettverbrennung.</li>
+                    </ul>
+                    <p class="text-xs text-gray-500 mt-2">Quelle: Wie der Körper Energie gewinnt, Runner's World</p>
+                </div>
+            </div>
+
+            <!-- Concept 5 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">🫁 5. VO2max & Laktatschwelle</h3>
+                    <p class="text-sm mb-3">Die zwei entscheidenden physiologischen Marker für den Halbmarathon.</p>
+                    <ul class="text-sm space-y-1">
+                        <li>🫁 <strong>VO2max:</strong> Maximale Sauerstoffaufnahme. Durch Intervalltraining um ~20% steigerbar.</li>
+                        <li>⚗️ <strong>Aerobe Schwelle:</strong> ~2 mmol/l Laktat (70–80% HFmax) — <strong class="dynamic-value" id="conceptAerob">Deine: ~123–141 bpm</strong></li>
+                        <li>⚗️ <strong>Anaerobe Schwelle:</strong> ~4 mmol/l Laktat (85–90% HFmax) — <strong class="dynamic-value" id="conceptAnaerob">Deine: ~150–158 bpm</strong></li>
+                        <li>🎯 <strong>HM-Renntempo</strong> liegt knapp unter der anaeroben Schwelle — <strong class="dynamic-value" id="conceptHMpace">Dein Ziel: ~148–155 bpm</strong></li>
+                    </ul>
+                    <p class="text-xs text-gray-500 mt-2">Quelle: Medical Running, Steffny, MacKenzie</p>
+                </div>
+            </div>
+
+            <!-- Concept 6 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">🦶 6. Lauftechnik & Kadenz</h3>
+                    <p class="text-sm mb-3">Effiziente Lauftechnik spart Energie und schützt vor Verletzungen.</p>
+                    <ul class="text-sm space-y-1">
+                        <li>🎵 <strong>Kadenz-Ziel:</strong> 170–180 Schritte/Minute (Anfangs: ≥160 anstreben)</li>
+                        <li>📐 <strong>Vorlage:</strong> 3° aus den Fussgelenken (nicht aus der Hüfte!)</li>
+                        <li>🦶 <strong>Fussaufsatz:</strong> Unter dem Körperschwerpunkt, Mittelfuss bevorzugt</li>
+                        <li>💪 <strong>Arme:</strong> 90° gebeugt, locker schwingend, nicht über Körpermitte kreuzen</li>
+                        <li>🧍 <strong>Becken:</strong> Stabil, max. 3–5° Kippung (Trendelenburg = schwache Gluteen)</li>
+                    </ul>
+                    <p class="text-xs text-gray-500 mt-2">Quelle: Medical Running, Spiraldynamik®, MacKenzie (Pose Method)</p>
+                </div>
+            </div>
+
+            <!-- Concept 7 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">🫁 7. Atemtechnik</h3>
+                    <p class="text-sm mb-3">Zwerchfellatmung (Bauchatmung) statt Brustatmung für mehr Effizienz.</p>
+                    <div class="overflow-x-auto">
+                        <table class="table table-sm">
+                            <thead><tr><th>Intensität</th><th>❤️ Deine HF</th><th>Rhythmus</th><th>Sprechtest</th></tr></thead>
+                            <tbody>
+                                <tr class="zone-1"><td>GA1 / Easy</td><td class="font-bold dynamic-value" id="breathZ2">123–141</td><td>4:4 (4 Schritte ein / 4 aus)</td><td>Ganze Sätze möglich</td></tr>
+                                <tr class="zone-2"><td>GA2 / Tempo</td><td class="font-bold dynamic-value" id="breathZ3">141–155</td><td>3:3</td><td>Nur kurze Sätze</td></tr>
+                                <tr class="zone-4"><td>Intervall</td><td class="font-bold dynamic-value" id="breathZ4">155–167</td><td>2:2</td><td>Einzelne Worte</td></tr>
+                                <tr class="zone-5"><td>Sprint</td><td class="font-bold dynamic-value" id="breathZ5">167–176</td><td>2:1 oder 1:1</td><td>Unmöglich</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Concept 8 -->
+            <div class="card bg-base-100 card-hover">
+                <div class="card-body">
+                    <h3 class="card-title">📉 8. Tapering — Weniger ist Mehr</h3>
+                    <p class="text-sm mb-3">Die letzen 10–14 Tage vor dem Rennen: Volumen runter, Intensität beibehalten.</p>
+                    <ul class="text-sm space-y-1">
+                        <li>📉 <strong>Woche −2:</strong> Volumen um 25–30% reduzieren</li>
+                        <li>📉 <strong>Rennwoche:</strong> Volumen um 50–60% reduzieren</li>
+                        <li>⚡ <strong>Intensität:</strong> Kurze Tempoeinsätze beibehalten (halten die Schnellfasern wach)</li>
+                        <li>🔬 <strong>Effekt:</strong> VO2max bleibt erhalten; Muskelglykogen füllt sich auf Maximum</li>
+                        <li>🍝 <strong>Carbo-Loading:</strong> 3–4 Tage vor dem Rennen: 7–10g KH/kg Körpergewicht</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: SCENARIOS ===================== -->
+<section id="scenarios" class="max-w-6xl mx-auto px-6 py-12">
+    <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">🎯 Vorbereitungsszenarien</h2>
+    <p class="text-gray-600 mb-4">Dynamisch berechnet basierend auf deiner aktuellen Fitness und verfügbaren Vorbereitungszeit.</p>
+    <p class="text-sm text-gray-400 mb-6">💡 Ändere oben unter ⚙️ Personalisierung das Renndatum, dein aktuelles Tempo oder deine Wochenkilometer — die Szenarien passen sich sofort an.</p>
+    <div id="scenarioCardsInner" class="grid md:grid-cols-3 gap-6">
+        <!-- Dynamically populated by JS -->
+    </div>
+</section>
+
+<!-- ===================== SECTION: TRAINING ZONES ===================== -->
+<section id="zones" class="bg-base-200 py-12">
+    <div class="max-w-6xl mx-auto px-6">
+        <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">💓 Trainingszonen & Tempi</h2>
+        <p class="text-sm text-gray-600 mb-6">Personalisiert auf deine <strong id="zonesSubtitle">HFmax = 176 bpm</strong>. Alle Herzfrequenz-Bereiche sind exakt auf dich berechnet. <a href="#config" class="link link-info text-sm">⚙️ Werte anpassen</a></p>
+
+        <div class="overflow-x-auto">
+            <table class="table table-sm bg-base-100 rounded-lg">
+                <thead>
+                    <tr class="bg-base-300">
+                        <th>Zone</th>
+                        <th>Bezeichnung</th>
+                        <th>% HFmax</th>
+                        <th>❤️ Deine HF (bpm)</th>
+                        <th>Pace (Szenario B)</th>
+                        <th>Pace (Szenario A)</th>
+                        <th>Sprechtest</th>
+                        <th>Zweck</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    <tr class="zone-1">
+                        <td><strong>Zone 1</strong></td>
+                        <td>Regeneration (DL)</td>
+                        <td>60–70%</td>
+                        <td class="font-bold text-blue-700 dynamic-value" id="zoneTableZ1">106–123</td>
+                        <td>7:15–7:45</td>
+                        <td>6:45–7:15</td>
+                        <td>Plaudern mühelos</td>
+                        <td>Aktive Erholung</td>
+                    </tr>
+                    <tr class="zone-2">
+                        <td><strong>Zone 2</strong></td>
+                        <td>GA1 (Grundlage)</td>
+                        <td>70–80%</td>
+                        <td class="font-bold text-green-700 dynamic-value" id="zoneTableZ2">123–141</td>
+                        <td>6:30–7:00</td>
+                        <td>6:00–6:30</td>
+                        <td>Ganze Sätze</td>
+                        <td>Aerobe Basis, Fettverbrennung</td>
+                    </tr>
+                    <tr class="zone-3">
+                        <td><strong>Zone 3</strong></td>
+                        <td>GA2 (Tempo)</td>
+                        <td>80–88%</td>
+                        <td class="font-bold text-yellow-700 dynamic-value" id="zoneTableZ3">141–155</td>
+                        <td>5:50–6:15</td>
+                        <td>5:25–5:50</td>
+                        <td>Nur kurze Sätze</td>
+                        <td>Schwellentraining, HM-Pace</td>
+                    </tr>
+                    <tr class="zone-4">
+                        <td><strong>Zone 4</strong></td>
+                        <td>Intervall (WSA)</td>
+                        <td>88–95%</td>
+                        <td class="font-bold text-orange-700 dynamic-value" id="zoneTableZ4">155–167</td>
+                        <td>5:20–5:45</td>
+                        <td>5:00–5:20</td>
+                        <td>Einzelne Worte</td>
+                        <td>VO2max, Laktatschwelle</td>
+                    </tr>
+                    <tr class="zone-5">
+                        <td><strong>Zone 5</strong></td>
+                        <td>Sprints</td>
+                        <td>95–100%</td>
+                        <td class="font-bold text-red-700 dynamic-value" id="zoneTableZ5">167–176</td>
+                        <td>&lt;5:20</td>
+                        <td>&lt;5:00</td>
+                        <td>Unmöglich</td>
+                        <td>Neuromusk. Koordination</td>
+                    </tr>
+                </tbody>
+            </table>
+        </div>
+
+        <!-- Personalized HF Quick Reference -->
+        <div class="mt-6 card bg-gradient-to-r from-red-50 to-blue-50 border border-base-300">
+            <div class="card-body">
+                <h3 class="card-title text-lg" id="quickRefTitle">❤️ Dein persönlicher HF-Schnellüberblick (HFmax = 176)</h3>
+                <div class="grid grid-cols-2 md:grid-cols-5 gap-3 mt-3">
+                    <div class="text-center p-3 rounded-lg bg-blue-100">
+                        <div class="text-2xl font-bold text-blue-800 dynamic-value" id="quickZ1">106–123</div>
+                        <div class="text-xs font-medium">Zone 1 — Regen</div>
+                        <div class="text-xs text-gray-500">«Ich könnte ewig laufen»</div>
+                    </div>
+                    <div class="text-center p-3 rounded-lg bg-green-100">
+                        <div class="text-2xl font-bold text-green-800 dynamic-value" id="quickZ2">123–141</div>
+                        <div class="text-xs font-medium">Zone 2 — GA1</div>
+                        <div class="text-xs text-gray-500">«Ich kann mich unterhalten»</div>
+                    </div>
+                    <div class="text-center p-3 rounded-lg bg-yellow-100">
+                        <div class="text-2xl font-bold text-yellow-800 dynamic-value" id="quickZ3">141–155</div>
+                        <div class="text-xs font-medium">Zone 3 — Tempo</div>
+                        <div class="text-xs text-gray-500">«Nur noch kurze Sätze»</div>
+                    </div>
+                    <div class="text-center p-3 rounded-lg bg-orange-100">
+                        <div class="text-2xl font-bold text-orange-800 dynamic-value" id="quickZ4">155–167</div>
+                        <div class="text-xs font-medium">Zone 4 — Intervall</div>
+                        <div class="text-xs text-gray-500">«Einzelne Worte»</div>
+                    </div>
+                    <div class="text-center p-3 rounded-lg bg-red-100">
+                        <div class="text-2xl font-bold text-red-800 dynamic-value" id="quickZ5">167–176</div>
+                        <div class="text-xs font-medium">Zone 5 — Max</div>
+                        <div class="text-xs text-gray-500">«Sprechen unmöglich»</div>
+                    </div>
+                </div>
+                <div class="mt-4 text-xs text-gray-500 flex items-center gap-2">
+                    <span>💡</span>
+                    <span id="quickRefSummary"><strong>Dein HM-Renntempo</strong> liegt bei ca. <strong class="dynamic-value" id="hmPaceRange">148–155 bpm</strong> (obere Zone 3). Die meisten Trainingsläufe sollten bei <strong class="dynamic-value" id="easyRange">123–141 bpm</strong> (Zone 2) stattfinden. Wenn du beim lockeren Lauf regelmässig über <strong class="dynamic-value" id="easyMax">141</strong> kommst → langsamer!</span>
+                </div>
+            </div>
+        </div>
+
+        <div class="alert alert-warning mt-6">
+            <span>⚠️ <strong>80/20-Regel:</strong> Mindestens 80% deiner Laufkilometer in Zone 1–2 absolvieren (<strong class="dynamic-value" id="rule8020under">unter 141 bpm</strong>)! Nur 20% in Zone 3–5 (<span class="dynamic-value" id="rule8020over">über 141 bpm</span>). Zu viel Intensität = Übertraining & Verletzung.</span>
+        </div>
+
+        <h3 class="text-xl font-bold mt-8 mb-4">📋 Trainingsarten im Überblick</h3>
+        <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="card bg-base-100 compact">
+                <div class="card-body">
+                    <h4 class="font-bold text-sm">🏃 Lockerer Dauerlauf (DL)</h4>
+                    <p class="text-xs">Zone 1–2 • <strong class="dynamic-value" id="typeDL">❤️ 106–141 bpm</strong> • 30–50 min • Basis jeder Trainingswoche. Erholung und aerobe Grundlage.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact">
+                <div class="card-body">
+                    <h4 class="font-bold text-sm">🏃‍♂️ Langer Lauf (LL)</h4>
+                    <p class="text-xs">Zone 2 • <strong class="dynamic-value" id="typeLL">❤️ 123–141 bpm</strong> • 60–120 min • Aufbau von Ausdauer, Fettverbrennung & mentaler Stärke. Bis 20–22 km.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact">
+                <div class="card-body">
+                    <h4 class="font-bold text-sm">⚡ Tempodauerlauf (TDL)</h4>
+                    <p class="text-xs">Zone 3 • <strong class="dynamic-value" id="typeTDL">❤️ 141–155 bpm</strong> • 20–40 min • Bei HM-Renntempo oder leicht schneller. Schwellentraining.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact">
+                <div class="card-body">
+                    <h4 class="font-bold text-sm">🔥 Intervalltraining (IV)</h4>
+                    <p class="text-xs">Zone 4–5 • <strong class="dynamic-value" id="typeIV">❤️ 155–176 bpm</strong> • 3–6 × 800–2000m • Mit Trabpausen. Verbessert VO2max und Laufökonomie.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact">
+                <div class="card-body">
+                    <h4 class="font-bold text-sm">🚀 Steigerungsläufe (STL)</h4>
+                    <p class="text-xs">80–100m • Am Ende lockerer Läufe • Bis ~90% Sprint. Verbessert neuromuskuläre Koordination.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact">
+                <div class="card-body">
+                    <h4 class="font-bold text-sm">🎲 Fahrtspiel (FS)</h4>
+                    <p class="text-xs">Zone 1–4 • Wechselndes Tempo nach Gefühl • Spassiger Weg, Intensität zu integrieren.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: 25-WEEK PLAN ===================== -->
+<section id="plan" class="max-w-7xl mx-auto px-4 py-12">
+    <h2 class="text-3xl font-bold mb-4 flex items-center gap-3">📅 <span id="planWeeksTitle">25-Wochen-Trainingsplan</span></h2>
+    <p class="text-sm text-gray-600 mb-2" id="planDatesSubtitle">Dynamisch generiert</p>
+    <p class="text-sm text-gray-500 mb-6">Jede Einheit beginnt mit 10 Min. Einlaufen (Zone 1: ❤️ <span class="dynamic-value" id="warmupZ1">106–123</span> bpm) und endet mit 5 Min. Auslaufen + Dehnen. Krafttraining (Kraft) = 20 Min. Rumpf- & Beinübungen.<br>
+    <strong>Deine Zonen-Kurzreferenz:</strong> <span id="planHeaderZones">Z1 = <span class="dynamic-value" id="planZ1">106–123</span> | Z2 = <span class="dynamic-value" id="planZ2">123–141</span> | Z3 = <span class="dynamic-value" id="planZ3">141–155</span> | Z4 = <span class="dynamic-value" id="planZ4">155–167</span> | Z5 = <span class="dynamic-value" id="planZ5">167–176</span> bpm</span></p>
+    <div class="alert alert-warning mt-3 text-xs">
+        <span>🏖️ <strong>Urlaub / Stress / Krankheit?</strong> Klicke auf das Symbol am Ende jeder Woche, um die Trainingsintensität anzupassen. <strong>Mehrfach klicken</strong> wechselt zwischen den Stufen:
+        ✅ 100% (Normal) → 🟡 75% (Stress) → 🟠 50% (Ferien, 1–2 Läufe) → 🔴 25% (Krankheit) → ⛔ 0% (Ausgefallen) → ✅ zurück.
+        Der Plan zeigt dir automatisch die gewichtete Auswirkung auf deine Zielzeit.</span>
+    </div>
+
+    <!-- Replanning Impact Panel (hidden by default) -->
+    <div id="replanPanel" class="hidden replan-panel alert shadow-lg mb-6 border-2 border-warning">
+        <div class="w-full">
+            <div class="flex flex-wrap items-center justify-between gap-4 mb-3">
+                <div>
+                    <h4 class="font-bold text-lg">🔄 Replanning — Auswirkungsanalyse</h4>
+                    <p class="text-sm opacity-70" id="replanSummary">Keine Wochen angepasst</p>
+                </div>
+                <div class="text-center">
+                    <div class="text-xs opacity-60">Zielzeit-Einfluss</div>
+                    <div id="replanImpact" class="text-2xl font-bold text-success">±0 Min</div>
+                </div>
+                <button class="btn btn-sm btn-outline btn-error" onclick="resetReplan()">↩ Zurücksetzen</button>
+            </div>
+            <div id="replanMissedCount" class="mb-2"></div>
+            <div id="replanAdvice" class="hidden text-sm bg-base-200 rounded-lg p-3 mt-2"></div>
+            <div class="mt-2 text-xs opacity-50 flex flex-wrap gap-3">
+                <span>✅ 100% Normal</span>
+                <span>🟡 75% Stress</span>
+                <span>🟠 50% Ferien (1–2 Läufe)</span>
+                <span>🔴 25% Krankheit</span>
+                <span>⛔ 0% Ausgefallen</span>
+            </div>
+        </div>
+    </div>
+
+
+    <!-- SCENARIO TABS -->
+    <div class="mb-6">
+        <div class="flex flex-wrap gap-2 mb-4">
+            <button onclick="switchScenario('A')" id="tabA" class="btn btn-sm scenario-tab gap-2 btn-outline btn-success">
+                🏆 Szenario A — 1:55 (5:27/km)
+            </button>
+            <button onclick="switchScenario('B')" id="tabB" class="btn btn-sm scenario-tab gap-2 btn-info">
+                ✅ Szenario B — 2:00–2:05 (5:41–5:55/km)
+            </button>
+            <button onclick="switchScenario('C')" id="tabC" class="btn btn-sm scenario-tab gap-2 btn-outline btn-warning">
+                🛡️ Szenario C — 2:10–2:15 (6:10–6:23/km)
+            </button>
+        </div>
+        <!-- Scenario info box -->
+        <div id="scenarioInfo" class="alert shadow-sm mb-4">
+            <div>
+                <h4 class="font-bold" id="scenarioInfoTitle">✅ Szenario B — Realistisches Ziel (2:00–2:05)</h4>
+                <p class="text-sm" id="scenarioInfoText">Peak: 48 km/Woche • 3–4 Einheiten/Woche • Tempoläufe bei 5:45–5:55/km • Wahrscheinlichkeit: 50–60%</p>
+            </div>
+        </div>
+    </div>
+
+    <!-- Phase Legend -->
+    <div class="flex flex-wrap gap-3 mb-6 text-sm">
+        <span class="px-3 py-1 rounded phase-base font-medium">🔵 Phase 1: Basis (W1–6)</span>
+        <span class="px-3 py-1 rounded phase-build font-medium">🟡 Phase 2: Aufbau (W7–12)</span>
+        <span class="px-3 py-1 rounded phase-peak font-medium">🔴 Phase 3: Spezifisch (W13–19)</span>
+        <span class="px-3 py-1 rounded phase-taper font-medium">🟢 Phase 4: Tapering (W20–24)</span>
+        <span class="px-3 py-1 rounded phase-race font-medium">🟣 Rennwoche (W25)</span>
+    </div>
+
+    <div class="overflow-x-auto">
+        <table class="table table-xs table-pin-rows bg-base-100 rounded-lg w-full">
+            <thead>
+                <tr class="bg-base-300 text-xs">
+                    <th class="w-10">Wo</th>
+                    <th class="w-20">Datum</th>
+                    <th>Phase</th>
+                    <th>Mo</th>
+                    <th>Di</th>
+                    <th>Mi</th>
+                    <th>Do</th>
+                    <th>Fr</th>
+                    <th>Sa</th>
+                    <th>So</th>
+                    <th class="w-14">Km</th>
+                    <th class="w-20" style="background:#e0f2fe;">⏱️ Gesamt</th>
+                    <th class="w-16">Fokus</th>
+                    <th class="w-8 text-center" title="Trainingsintensität anpassen (Klick zum Durchschalten: 100% → 75% → 50% → 25% → 0%)">🔄</th>
+                </tr>
+            </thead>
+            <tbody id="planBody">
+                <!-- Dynamically populated by JavaScript -->
+            </tbody>
+        </table>
+    </div>
+
+    <!-- Volume Chart -->
+    <div class="mt-8 card bg-base-100 shadow">
+        <div class="card-body">
+            <h3 class="card-title text-lg">📊 Wochenkilometer-Verlauf <span class="text-sm font-normal text-gray-500" id="chartScenarioLabel">(Szenario B)</span></h3>
+            <canvas id="volumeChart" height="100"></canvas>
+        </div>
+    </div>
+
+    <div class="grid md:grid-cols-2 gap-4 mt-6">
+        <div class="alert">
+            <div>
+                <h4 class="font-bold">📝 Legende</h4>
+                <ul class="text-xs space-y-1 mt-2">
+                    <li><strong>DL</strong> = Dauerlauf (locker) • <strong>LL</strong> = Langer Lauf • <strong>TDL</strong> = Tempodauerlauf</li>
+                    <li><strong>IV</strong> = Intervalltraining • <strong>FS</strong> = Fahrtspiel • <strong>STL</strong> = Steigerungsläufe</li>
+                    <li><strong>EL</strong> = Einlaufen • <strong>AL</strong> = Auslaufen • <strong>Kraft</strong> = Stabilisation</li>
+                    <li><span id="legendZones"><strong>Z1</strong>=<span class="dynamic-value" id="legZ1">106–123</span> • <strong>Z2</strong>=<span class="dynamic-value" id="legZ2">123–141</span> • <strong>Z3</strong>=<span class="dynamic-value" id="legZ3">141–155</span> • <strong>Z4</strong>=<span class="dynamic-value" id="legZ4">155–167</span> • <strong>Z5</strong>=<span class="dynamic-value" id="legZ5">167–176</span> bpm • <strong>HM-Pace</strong>=~<span class="dynamic-value" id="legHM">148–155</span> bpm</span></li>
+                </ul>
+            </div>
+        </div>
+        <div class="alert alert-success">
+            <div>
+                <h4 class="font-bold">✅ Wichtige Regeln</h4>
+                <ul class="text-xs space-y-1 mt-2">
+                    <li>🟢 Nie 2 intensive Einheiten an aufeinanderfolgenden Tagen</li>
+                    <li>🟢 Regenerationswochen (grüne Zeilen) ernst nehmen!</li>
+                    <li>🟢 Bei Krankheit: 48h symptomfrei, dann sanft wieder einsteigen</li>
+                    <li>🟢 Ruhepuls >5 bpm höher als normal → Pausentag einlegen</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: STRENGTH ===================== -->
+<section id="strength" class="bg-base-200 py-12">
+    <div class="max-w-6xl mx-auto px-6">
+        <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">💪 Kraft- & Stabilitätstraining</h2>
+        <p class="text-sm text-gray-600 mb-6">2–3× pro Woche, 20 Minuten. <strong>Muskelkraft ist ein unabhängiger Prädiktor für Langlebigkeit</strong> (LaMonte et al., 2026). Kraft schützt zudem vor Verletzungen und verbessert die Laufökonomie.</p>
+        
+        <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4">
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body">
+                    <h4 class="font-bold">🦵 Tiefe Ausfallschritte</h4>
+                    <p class="text-xs">14–16 Wdh × 2–3 Sätze. Einbeinige Stabilität, Gluteus, Quadriceps.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body">
+                    <h4 class="font-bold">🏋️ Kniebeugen / Squat Jumps</h4>
+                    <p class="text-xs">10–15 Wdh × 3 Sätze. Explosive Kraft und Abstosspower.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body">
+                    <h4 class="font-bold">🧘 8-Min Plank-Circuit</h4>
+                    <p class="text-xs">Seite R (2') → Front (2') → Rücken (2') → Seite L (2'). 360° Rumpfstabilität.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body">
+                    <h4 class="font-bold">🐚 Clamshells</h4>
+                    <p class="text-xs">15–20 Wdh × 3 Sätze pro Seite. Gluteus Medius → Kniestabilität.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body">
+                    <h4 class="font-bold">🦶 Einbein-Wadenheben</h4>
+                    <p class="text-xs">12–15 Wdh × 3 Sätze pro Seite. Achillessehnen-Stärkung.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body">
+                    <h4 class="font-bold">💪 Liegestütz + Klimmzüge</h4>
+                    <p class="text-xs">2–3 Sätze bei 2/3 Maximum. Oberkörperstabilität und Griffkraft.</p>
+                </div>
+            </div>
+        </div>
+
+        <div class="mt-6 card bg-base-100">
+            <div class="card-body">
+                <h3 class="card-title text-lg">🏃 Lauf-ABC (Drills) — 1× pro Woche nach 10 Min. Einlaufen</h3>
+                <div class="grid md:grid-cols-4 gap-3 mt-3">
+                    <div class="text-center p-3 bg-base-200 rounded-lg">
+                        <div class="text-2xl">🦵</div>
+                        <p class="text-xs font-bold">Kniehebelauf</p>
+                        <p class="text-xs">3×30m</p>
+                    </div>
+                    <div class="text-center p-3 bg-base-200 rounded-lg">
+                        <div class="text-2xl">🦶</div>
+                        <p class="text-xs font-bold">Anfersen</p>
+                        <p class="text-xs">3×30m</p>
+                    </div>
+                    <div class="text-center p-3 bg-base-200 rounded-lg">
+                        <div class="text-2xl">🐰</div>
+                        <p class="text-xs font-bold">Hopserlauf</p>
+                        <p class="text-xs">3×30m</p>
+                    </div>
+                    <div class="text-center p-3 bg-base-200 rounded-lg">
+                        <div class="text-2xl">🪢</div>
+                        <p class="text-xs font-bold">Seilspringen</p>
+                        <p class="text-xs">3×1 Min</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: NUTRITION ===================== -->
+<section id="nutrition" class="max-w-6xl mx-auto px-6 py-12">
+    <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">🍽️ Ernährungsstrategie</h2>
+    <p class="text-sm text-gray-600 mb-6">Dein Ruhe-Kalorienverbrauch: <strong class="dynamic-value" id="nutBMR">2'500 kcal/Tag</strong>. An Trainingstagen verbrennst du 400–800 kcal zusätzlich.</p>
+
+    <div class="grid md:grid-cols-2 gap-6">
+        <div class="card bg-base-200">
+            <div class="card-body">
+                <h3 class="card-title">📅 Tägliche Verteilung</h3>
+                <div class="overflow-x-auto">
+                    <table class="table table-sm">
+                        <thead><tr><th>Nährstoff</th><th>Anteil</th><th id="nutTableHeader">Trainingstag (~3000 kcal)</th></tr></thead>
+                        <tbody>
+                            <tr><td>🍞 Kohlenhydrate</td><td class="font-bold">55–60%</td><td class="dynamic-value" id="nutTableCarbs">~410–450g</td></tr>
+                            <tr><td>🥩 Protein</td><td class="font-bold">15–20%</td><td class="dynamic-value" id="nutTableProtein">~110–150g</td></tr>
+                            <tr><td>🥑 Fett</td><td class="font-bold">20–25%</td><td class="dynamic-value" id="nutTableFat">~65–85g</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <div class="card bg-base-200">
+            <div class="card-body">
+                <h3 class="card-title">⏱️ Timing rund ums Training</h3>
+                <ul class="text-sm space-y-2">
+                    <li>🕐 <strong>2–3h vor dem Lauf:</strong> Leichte Mahlzeit (Haferflocken, Banane)</li>
+                    <li>🏃 <strong>Während (>90 Min):</strong> 30–60g Kohlenhydrate/Stunde (Gels, Datteln)</li>
+                    <li>🕐 <strong>0–30 Min danach:</strong> 20–30g Protein + 40–60g KH (z.B. Schoko-Milch)</li>
+                    <li>🕐 <strong>2h danach:</strong> Vollständige Mahlzeit mit Gemüse, Protein, KH</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+
+    <div class="mt-6 card bg-base-100 border-2 border-primary">
+        <div class="card-body">
+            <h3 class="card-title">🏁 Renn-Ernährung (19. September 2026)</h3>
+            <div class="grid md:grid-cols-3 gap-4 mt-3">
+                <div>
+                    <h4 class="font-bold text-sm">📅 3–4 Tage vorher</h4>
+                    <p class="text-xs"><span id="nutCarboLoad">Carbo-Loading: 7–10g KH/kg Körpergewicht (<span class="dynamic-value" id="nutCarboLoadG">560–800g</span> KH/Tag). Weniger Ballaststoffe und Fett. Viel trinken.</span></p>
+                </div>
+                <div>
+                    <h4 class="font-bold text-sm">🌅 Rennmorgen (3–4h vorher)</h4>
+                    <p class="text-xs"><span id="nutRaceMorning"><span class="dynamic-value" id="nutRaceMorningG">1–2g KH/kg (80–160g)</span> (Haferbrei mit Honig & Banane). 400–600ml Wasser. Nichts Neues ausprobieren!</span></p>
+                </div>
+                <div>
+                    <h4 class="font-bold text-sm">🏃 Während dem Rennen</h4>
+                    <p class="text-xs">
+                        <strong>Km 7–8:</strong> 1. Gel + Wasser<br>
+                        <strong>Km 14–15:</strong> 2. Gel + Wasser<br>
+                        <strong>Alle 5 km:</strong> 200–250ml Wasser/Sportgetränk
+                    </p>
+                </div>
+            </div>
+            <div class="alert alert-warning mt-4 text-xs">
+                ⚠️ <strong>Goldene Regel:</strong> Teste JEDES Gel und Getränk während der langen Läufe in den Wochen 14–19. Nichts Neues am Renntag!
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: SHOES ===================== -->
+<section id="shoes" class="bg-base-200 py-12">
+    <div class="max-w-6xl mx-auto px-6">
+        <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">👟 Schuh-Rotation & Strategie</h2>
+        
+        <div class="grid md:grid-cols-2 gap-6">
+            <div class="card bg-base-100">
+                <div class="card-body">
+                    <h3 class="card-title">👟 Deine aktuellen Schuhe</h3>
+                    <div class="overflow-x-auto">
+                        <table class="table table-sm">
+                            <thead><tr><th>Schuh</th><th>Typ</th><th>Km aktuell</th><th>Einsatz</th><th>Ersatz bei</th></tr></thead>
+                            <tbody>
+                                <tr>
+                                    <td class="font-bold">Brooks Adrenaline 25</td>
+                                    <td>Stabilität</td>
+                                    <td>~30 km</td>
+                                    <td>Lange Läufe, Easy Runs</td>
+                                    <td>~500–800 km</td>
+                                </tr>
+                                <tr>
+                                    <td class="font-bold">Saucony Azura</td>
+                                    <td>Neutral/Leicht</td>
+                                    <td>~30 km</td>
+                                    <td>Tempo, Intervalle, Fahrtspiel</td>
+                                    <td>~500–800 km</td>
+                                </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <div class="alert alert-info mt-3 text-xs">
+                        💡 Beide Schuhe sind praktisch neu. Bei ~40 km/Woche über 25 Wochen läufst du ~900 km total. Du wirst voraussichtlich <strong>kein</strong> Ersatzpaar brauchen, aber beobachte die Dämpfung ab ~500 km.
+                    </div>
+                </div>
+            </div>
+
+            <div class="card bg-base-100">
+                <div class="card-body">
+                    <h3 class="card-title">🔄 Rotationsstrategie</h3>
+                    <div class="overflow-x-auto">
+                        <table class="table table-sm">
+                            <thead><tr><th>Training</th><th>Schuh</th><th>Warum</th></tr></thead>
+                            <tbody>
+                                <tr><td>🏃 Lockerer DL</td><td>Brooks Adrenaline 25</td><td>Stabilität & Dämpfung bei Ermüdung</td></tr>
+                                <tr><td>🏃‍♂️ Langer Lauf</td><td>Brooks Adrenaline 25</td><td>Max. Schutz bei langen Distanzen</td></tr>
+                                <tr><td>⚡ Tempo/TDL</td><td>Saucony Azura</td><td>Leichter, reaktionsfreudiger</td></tr>
+                                <tr><td>🔥 Intervalle</td><td>Saucony Azura</td><td>Schnelle Läufe, kürzere Bodenkontaktzeit</td></tr>
+                                <tr><td>🏁 Renntag</td><td>Saucony Azura *</td><td>Leichter Schuh, vorher getestet!</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                    <p class="text-xs mt-2 text-gray-500">* Teste den Renn-Schuh bei mindestens 2 langen Läufen (≥14 km) vor dem Renntag.</p>
+                    <div class="alert mt-3 text-xs">
+                        🔄 Schuhrotation reduziert das Verletzungsrisiko um <strong>39%</strong>. Die Zwischensohle braucht <strong>24–48 Stunden</strong> zur Erholung. Nie am gleichen Tag denselben Schuh zweimal tragen.
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== SECTION: RACE DAY ===================== -->
+<section id="raceday" class="max-w-6xl mx-auto px-6 py-12">
+    <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">🏁 Race Day — 19. September 2026</h2>
+
+    <div class="grid md:grid-cols-2 gap-6 mb-8">
+        <!-- Timeline -->
+        <div class="card bg-base-100">
+            <div class="card-body">
+                <h3 class="card-title">⏰ Tagesablauf</h3>
+                <ul class="timeline timeline-vertical timeline-compact text-sm">
+                    <li>
+                        <div class="timeline-start text-xs">~5:00</div>
+                        <div class="timeline-middle">🌅</div>
+                        <div class="timeline-end timeline-box text-xs">Aufstehen • Haferbrei + Banane + Honig • 400ml Wasser</div>
+                        <hr>
+                    </li>
+                    <li>
+                        <hr>
+                        <div class="timeline-start text-xs">~7:00</div>
+                        <div class="timeline-middle">🚗</div>
+                        <div class="timeline-end timeline-box text-xs">Ankunft • WC • Aufwärmen: 10 Min. Traben + 4× Steigerung</div>
+                        <hr>
+                    </li>
+                    <li>
+                        <hr>
+                        <div class="timeline-start text-xs">~8:00</div>
+                        <div class="timeline-middle">🏁</div>
+                        <div class="timeline-end timeline-box text-xs">Start! Negative Split-Strategie (siehe Pacing unten)</div>
+                        <hr>
+                    </li>
+                    <li>
+                        <hr>
+                        <div class="timeline-start text-xs">~10:00</div>
+                        <div class="timeline-middle">🏅</div>
+                        <div class="timeline-end timeline-box text-xs">ZIEL! 🎉 Sofort Recovery-Shake + Dehnübungen</div>
+                    </li>
+                </ul>
+            </div>
+        </div>
+
+        <!-- Pacing Strategy -->
+        <div class="card bg-base-100">
+            <div class="card-body">
+                <h3 class="card-title">📊 Pacing-Strategie: Negative Split</h3>
+                <p class="text-xs text-gray-500 mb-3">Starte bewusst langsamer als dein Ziel und werde schneller. Dies spart Glykogen und ist physiologisch optimal.</p>
+                <div class="overflow-x-auto">
+                    <table class="table table-sm">
+                        <thead>
+                            <tr>
+                                <th>Phase</th>
+                                <th>Km</th>
+                                <th>Szenario A (1:55)</th>
+                                <th>Szenario B (2:05)</th>
+                                <th>Szenario C (2:15)</th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                            <tr>
+                                <td>🟢 Start (konservativ)</td>
+                                <td>1–5</td>
+                                <td>5:35/km</td>
+                                <td>6:05/km</td>
+                                <td>6:30/km</td>
+                            </tr>
+                            <tr>
+                                <td>🟡 Rhythmus finden</td>
+                                <td>6–10</td>
+                                <td>5:28/km</td>
+                                <td>5:55/km</td>
+                                <td>6:25/km</td>
+                            </tr>
+                            <tr>
+                                <td>🟠 Cruisen</td>
+                                <td>11–15</td>
+                                <td>5:25/km</td>
+                                <td>5:50/km</td>
+                                <td>6:20/km</td>
+                            </tr>
+                            <tr>
+                                <td>🔴 Pushen</td>
+                                <td>16–18</td>
+                                <td>5:20/km</td>
+                                <td>5:45/km</td>
+                                <td>6:15/km</td>
+                            </tr>
+                            <tr>
+                                <td>🏁 Alles geben!</td>
+                                <td>19–21.1</td>
+                                <td>5:15/km</td>
+                                <td>5:40/km</td>
+                                <td>6:10/km</td>
+                            </tr>
+                        </tbody>
+                        <tfoot>
+                            <tr class="font-bold bg-base-200">
+                                <td colspan="2">Zielzeit</td>
+                                <td>~1:55</td>
+                                <td>~2:05</td>
+                                <td>~2:15</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Race Day Checklist -->
+    <div class="card bg-base-100 border-2 border-secondary">
+        <div class="card-body">
+            <h3 class="card-title">✅ Race-Day Checkliste</h3>
+            <div class="grid md:grid-cols-3 gap-4 mt-3">
+                <div>
+                    <h4 class="font-bold text-sm">👕 Ausrüstung</h4>
+                    <ul class="text-xs space-y-1">
+                        <li>☐ Rennschuhe (getestet!)</li>
+                        <li>☐ Laufsocken (keine Baumwolle!)</li>
+                        <li>☐ Rennkleidung (keine neuen Teile!)</li>
+                        <li>☐ Startnummer + Chipband</li>
+                        <li>☐ GPS-Uhr (geladen)</li>
+                        <li>☐ Vaseline gegen Scheuern</li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 class="font-bold text-sm">🍌 Verpflegung</h4>
+                    <ul class="text-xs space-y-1">
+                        <li>☐ 2 Gels (getestet!)</li>
+                        <li>☐ Frühstück vorbereitet</li>
+                        <li>☐ Recovery-Shake für danach</li>
+                        <li>☐ Wasser für die Anreise</li>
+                    </ul>
+                </div>
+                <div>
+                    <h4 class="font-bold text-sm">🧠 Mental</h4>
+                    <ul class="text-xs space-y-1">
+                        <li>☐ Pace-Band / Pace auf Arm geschrieben</li>
+                        <li>☐ Mantra festgelegt</li>
+                        <li>☐ «Km 14–18 wird hart» = normal!</li>
+                        <li>☐ Musik / Podcast bereit (falls erlaubt)</li>
+                        <li>☐ Ziel: Geniessen und stolz sein! 🏅</li>
+                    </ul>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="alert alert-error mt-6">
+        <span>🚫 <strong>Am Renntag NICHT tun:</strong> Neues Essen, neue Schuhe, neues Gel, zu schnell starten, Schmerzenmittel nehmen (Organversagen-Risiko bei Ausdauerbelastung!).</span>
+    </div>
+</section>
+
+<!-- ===================== SECTION: INJURY PREVENTION ===================== -->
+<section class="bg-base-200 py-12">
+    <div class="max-w-6xl mx-auto px-6">
+        <h2 class="text-3xl font-bold mb-8 flex items-center gap-3">🛡️ Verletzungsprävention</h2>
+        
+        <div class="grid md:grid-cols-2 lg:grid-cols-4 gap-4">
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body text-center">
+                    <div class="text-3xl">🧘</div>
+                    <h4 class="font-bold text-sm">Faszien-Pflege</h4>
+                    <p class="text-xs">Foam Rolling: IT-Band, Quads, Waden, Hamstrings. Langsam rollen (2 Min/Bereich). 3×/Woche.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body text-center">
+                    <div class="text-3xl">🌳</div>
+                    <h4 class="font-bold text-sm">Untergrund-Variation</h4>
+                    <p class="text-xs">Nicht nur Asphalt! Waldwege, Rasen, leichte Trails wechseln. Einseitige Belastung vermeiden.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body text-center">
+                    <div class="text-3xl">😴</div>
+                    <h4 class="font-bold text-sm">Schlaf & Erholung</h4>
+                    <p class="text-xs">7–9 Stunden Schlaf. Superkompensation passiert im Schlaf! Kein Training bei Schlafmangel.</p>
+                </div>
+            </div>
+            <div class="card bg-base-100 compact card-hover">
+                <div class="card-body text-center">
+                    <div class="text-3xl">💧</div>
+                    <h4 class="font-bold text-sm">Hydration</h4>
+                    <p class="text-xs">Faszien = 70% Wasser. Dehydration macht Bindegewebe spröde. Min. 2–2.5L/Tag + extra beim Training.</p>
+                </div>
+            </div>
+        </div>
+    </div>
+</section>
+
+<!-- ===================== FOOTER ===================== -->
+<footer class="bg-neutral text-neutral-content py-8">
+    <div class="max-w-6xl mx-auto px-6 text-center">
+        <p class="text-lg font-bold mb-2">🏅 Du schaffst das!</p>
+        <p class="text-sm opacity-70 mb-4">25 Wochen. Ein Ziel. Dein Halbmarathon.</p>
+        <div class="text-xs opacity-50 space-y-1">
+            <p>Erstellt am 28. März 2026 • Basierend auf: Medical Running (Dr. Larsen), Das grosse Laufbuch (Steffny),</p>
+            <p>MacKenzie CFE, Runner's World, Laufen leicht gemacht, Nordic Performance Training, RunnersGate.de</p>
+            <p>Studie: LaMonte et al. (2026) — Muscular Strength and Mortality</p>
+        </div>
+    </div>
+</footer>
+
+<!-- ===================== CHART.JS ===================== -->
+<script>
+// ===================== REPLANNING ENGINE =====================
+// Graduated reduction: 0=normal, 1=75%, 2=50%, 3=25%, 4=0% (missed)
+var weekReduction = { A: {}, B: {}, C: {} };
+var REPLAN_LEVELS = [
+  { pct: 100, label: '100%', icon: '✅', color: '', desc: 'Normal' },
+  { pct: 75,  label: '75%',  icon: '🟡', color: 'bg-yellow-50 border-l-4 border-yellow-400', desc: 'Leicht reduziert (Stress)' },
+  { pct: 50,  label: '50%',  icon: '🟠', color: 'bg-orange-50 border-l-4 border-orange-400', desc: 'Reduziert (Ferien, 1–2 Läufe)' },
+  { pct: 25,  label: '25%',  icon: '🔴', color: 'bg-red-50 border-l-4 border-red-300', desc: 'Minimal (Krankheit, 1 Lauf)' },
+  { pct: 0,   label: '0%',   icon: '⛔', color: 'bg-gray-100 border-l-4 border-gray-400', desc: 'Komplett ausgefallen' }
+];
+// backward compat
+var missedWeeks = weekReduction;
+
+function cycleWeekReduction(weekIdx, el) {
+  var s = currentScenario;
+  if (!weekReduction[s]) weekReduction[s] = {};
+  
+  // Don't allow marking race week
+  var plan = generatedPlans[s];
+  if (plan && plan[weekIdx] && plan[weekIdx][8] && plan[weekIdx][8].indexOf('RACE') >= 0) {
+    alert('Die Rennwoche kann nicht markiert werden! 🏁');
+    return;
+  }
+  
+  // Cycle through levels: 0 → 1 → 2 → 3 → 4 → back to 0 (delete)
+  var current = weekReduction[s][weekIdx] || 0;
+  var next = (current + 1) % 5;
+  if (next === 0) {
+    delete weekReduction[s][weekIdx];
+  } else {
+    weekReduction[s][weekIdx] = next;
+  }
+  
+  var lvl = REPLAN_LEVELS[next];
+  el.textContent = lvl.icon;
+  el.title = lvl.desc + ' (' + lvl.label + ')';
+  el.className = 'replan-toggle' + (next > 0 ? ' active' : '');
+  if (next > 0) el.style.background = ['','#fef9c3','#fff7ed','#fef2f2','#f3f4f6'][next];
+  else el.style.background = '';
+  
+  applyReplanVisuals();
+}
+// backward compat alias
+var toggleMissedWeek = cycleWeekReduction;
+
+function applyReplanVisuals() {
+  var s = currentScenario;
+  var red = weekReduction[s] || {};
+  var modifiedWeeks = Object.keys(red);
+  var modCount = modifiedWeeks.length;
+  var rows = document.querySelectorAll('#planBody .week-row');
+  var panel = document.getElementById('replanPanel');
+  
+  // Reset all rows
+  rows.forEach(function(row) {
+    row.classList.remove('week-missed', 'week-catchup');
+    row.style.borderLeft = '';
+    row.style.background = '';
+    row.style.opacity = '';
+  });
+  
+  if (modCount === 0) {
+    panel.classList.add('hidden');
+    return;
+  }
+  
+  // Show panel
+  panel.classList.remove('hidden');
+  panel.classList.add('replan-flash');
+  setTimeout(function() { panel.classList.remove('replan-flash'); }, 600);
+  
+  // Style rows based on reduction level
+  var lostWeeksEquiv = 0;
+  var catchupWeeks = {};
+  modifiedWeeks.forEach(function(wStr) {
+    var w = parseInt(wStr);
+    var lvl = red[w]; // 1=75%, 2=50%, 3=25%, 4=0%
+    var pctLost = (100 - REPLAN_LEVELS[lvl].pct) / 100;
+    lostWeeksEquiv += pctLost;
+    
+    if (rows[w]) {
+      var colors = ['','rgba(250,240,137,0.3)','rgba(255,237,213,0.4)','rgba(254,226,226,0.4)','rgba(243,244,246,0.5)'];
+      var borders = ['','#eab308','#f97316','#ef4444','#9ca3af'];
+      rows[w].style.background = colors[lvl];
+      rows[w].style.borderLeft = '4px solid ' + borders[lvl];
+      if (lvl >= 3) rows[w].style.opacity = '0.55';
+      if (lvl === 4) rows[w].classList.add('week-missed');
+    }
+    
+    // Mark next 1-2 weeks as catchup for heavy reductions
+    if (lvl >= 2) {
+      for (var c = w + 1; c <= Math.min(w + 2, rows.length - 2); c++) {
+        if (!red[c]) catchupWeeks[c] = true;
+      }
+    }
+  });
+  
+  Object.keys(catchupWeeks).forEach(function(wStr) {
+    var w = parseInt(wStr);
+    if (rows[w] && !red[w]) rows[w].classList.add('week-catchup');
+  });
+  
+  // Update panel: count by level
+  var levelCounts = [0,0,0,0,0];
+  modifiedWeeks.forEach(function(wStr) { levelCounts[red[wStr]]++; });
+  
+  var countHtml = '';
+  for (var l = 1; l <= 4; l++) {
+    if (levelCounts[l] > 0) {
+      countHtml += '<span class="badge badge-sm gap-1 mr-1">' + REPLAN_LEVELS[l].icon + ' ' + REPLAN_LEVELS[l].label + ': ' + levelCounts[l] + '×</span>';
+    }
+  }
+  document.getElementById('replanMissedCount').innerHTML = countHtml;
+  
+  // Calculate weighted impact on target time
+  var info = cachedInfo || getRaceDateInfo();
+  var effectiveWeeks = Math.max(4, Math.round(info.totalWeeks - lostWeeksEquiv));
+  var fit = getFitness();
+  var currentHM = estimateCurrentHM(fit.pace, fit.dist);
+  var originalTargets = cachedTargets || calculateTargets(currentHM, info.totalWeeks);
+  var adjustedTargets = calculateTargets(currentHM, effectiveWeeks);
+  var diffMin = Math.round(adjustedTargets[s] - originalTargets[s]);
+  
+  var impactEl = document.getElementById('replanImpact');
+  if (diffMin > 0) {
+    impactEl.textContent = '+' + diffMin + ' Min';
+    impactEl.className = 'text-2xl font-bold text-error';
+  } else {
+    impactEl.textContent = '±0 Min';
+    impactEl.className = 'text-2xl font-bold text-success';
+  }
+  
+  // Summary
+  var summaryEl = document.getElementById('replanSummary');
+  var equivStr = lostWeeksEquiv === Math.round(lostWeeksEquiv) ? Math.round(lostWeeksEquiv) : lostWeeksEquiv.toFixed(1);
+  summaryEl.textContent = modCount + ' Woche(n) angepasst · Trainings-Verlust: ~' + equivStr + ' Wochen-Äquivalent · Effektiv: ' + effectiveWeeks + ' Wochen';
+  
+  // Advice based on lost equivalent
+  var adviceEl = document.getElementById('replanAdvice');
+  adviceEl.classList.remove('hidden');
+  var advice = '';
+  if (lostWeeksEquiv <= 0.5) {
+    advice = '💡 <strong>Minimaler Einfluss (~' + equivStr + ' Wochen-Äquivalent):</strong> Kein Problem! Du trainierst weiterhin in den reduzierten Wochen. Achte darauf, in den Folgewochen (gelb) nicht sofort 100% zu geben — steigere über 3–4 Tage sanft zurück zum Plan.';
+  } else if (lostWeeksEquiv <= 1.5) {
+    advice = '⚠️ <strong>Moderater Einfluss (~' + equivStr + ' Wochen):</strong> Machbar! In Folgewochen (gelb) starte mit 85% Volumen. Falls Intensitäts-Einheiten (TDL, IV) in reduzierten Wochen wegfallen, hole sie <em>nicht</em> nach — setze einfach beim nächsten planmässigen Termin wieder ein.';
+  } else if (lostWeeksEquiv <= 3) {
+    advice = '🔴 <strong>Spürbarer Einfluss (~' + equivStr + ' Wochen, +' + diffMin + ' Min):</strong> Erwäge den Wechsel auf ein konservativeres Szenario. Gehe nach längeren Ausfällen 1 Phase zurück bei Intensität. Beispiel: Falls du in der Aufbau-Phase bist, starte mit 2 Basis-Wochen (nur Z1–Z2) bevor du wieder Tempo-Einheiten machst.';
+  } else {
+    advice = '🚨 <strong>Erheblicher Einfluss (~' + equivStr + ' Wochen, +' + diffMin + ' Min):</strong> Empfehlung: Wechsle auf Szenario C als «Finish & Enjoy»-Ziel, oder suche ein späteres Renndatum. Gesundheit geht vor Zielzeit! Falls du weitermachst: 3 Wochen reine Basis (Z1–Z2) vor jeder Intensität.';
+  }
+  adviceEl.innerHTML = advice;
+}
+
+function resetReplan() {
+  var s = currentScenario;
+  weekReduction[s] = {};
+  missedWeeks[s] = weekReduction[s];
+  // Re-render plan to clear toggle states
+  switchScenario(s);
+  document.getElementById('replanPanel').classList.add('hidden');
+}
+
+// ============================================================
+// HALBMARATHON DYNAMIC PLAN GENERATOR ENGINE
